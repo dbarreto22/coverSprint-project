@@ -12,6 +12,17 @@ For a separately approved activation, quiesce manager submissions and assignment
 
 An active coverage assignment attached to a canceled class is excluded from eligibility checks and remains visible in storage. Review those rows by joining active assignments through affected occurrences to canceled classes. Resolve lifecycle inconsistencies separately through an authorized operation.
 
+## DEV-001B retained integration tooling
+
+TECH-002G inspected the retained local `integration.mjs`, `README.md`, and `manifest.json` as files. All three were available. [Project status](project-status.md#approved-and-verified) records the historical results.
+
+- **Reuse and portability.** The harness and runbook provide a usable Windows-oriented reference. The harness expects the repository working directory, the installed Next.js executable, an externally supplied Inngest executable, a local evidence directory, and specific loopback ports. Generalize paths and ports with explicit validated configuration and fail on conflicts.
+- **Credentials and isolation.** The harness reads keys from environment variables, pins the isolated project and API origin, rejects redirects, and restricts commit interception to known rounds. Harden future checked-in tooling with a child-process environment allowlist, explicit target and registration checks, and a sanitized evidence allowlist. Keep credentials and private startup logs local.
+- **Synchronization and fixture lifecycle.** Its test-only proxy commits the configuration change after observing the planned RPC and before forwarding the original request. It records actual RPC results and before/after IDs. The four independent synthetic institutions have unique IDs and a database clock anchor. Preserve the fixture and evidence lifecycle across shutdown, and verify natural dispatcher readiness before provisioning. A second complete run remains pending.
+- **Proposed placement.** Subject to separate approval, keep reusable source and an operator runbook under `scripts/integration/`. Keep per-run output outside version control in an explicitly supplied local evidence directory, separate from source. Retain a sanitized manifest and trace references, plus private local diagnostics where necessary. Review the source for machine-specific configuration and credential propagation before checking it in. Do not commit generated manifests, service state, private logs, or real credentials.
+
+Track the migration to reusable tooling and repeatability under [QA-005](technical-debt.md). The retained prototype and its evidence were left in place.
+
 ## Prerequisites
 
 - Node.js 22, as specified by `.nvmrc`.
