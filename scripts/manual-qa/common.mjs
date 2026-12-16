@@ -64,26 +64,46 @@ export const activities = Object.freeze(Object.fromEntries(activityDefinitions.m
   { id: uuid(number), alias, name },
 ])));
 
+export const fixtureQualifications = Object.freeze(Object.entries({
+  candidate_range: ["range"],
+  candidate_normal: ["normal", "mixed_normal"],
+  candidate_urgent: ["urgent"],
+  candidate_cross: ["cross"],
+  candidate_max_flex: ["max_a", "max_b"],
+  candidate_max_a: ["max_a"],
+  candidate_max_b: ["max_b"],
+  candidate_tie_early: ["tie"],
+  candidate_tie_late: ["tie"],
+  candidate_multi: ["multi"],
+  candidate_busy: ["busy"],
+  candidate_busy_alternative: ["busy"],
+}).flatMap(([instructorAlias, activityAliases]) =>
+  activityAliases.map((activityAlias) => ({
+    institution_id: FIXTURE.institutionId,
+    instructor_id: instructors[instructorAlias].id,
+    activity_id: activities[activityAlias].id,
+  }))));
+
 const classDefinitions = [
   [301, "range_prev", "absent_range", "range", "previous day 23:30", "range", -1, 23, 30, false],
   [302, "range_first", "absent_range", "range", "first day 00:30", "range", 0, 0, 30, false],
   [303, "range_last", "absent_range", "range", "last day 23:30 (UTC date is next day)", "range", 1, 23, 30, false],
   [304, "range_after", "absent_range", "range", "day after range 00:30", "range", 2, 0, 30, false],
   [305, "range_cancelled", "absent_range", "range", "cancelled class inside range", "range", 1, 12, 0, true],
-  [306, "normal", "absent_normal", "normal", "normal outreach", "normal", 8, 9, 0, false],
-  [307, "mixed_urgent", "absent_mixed", "mixed_urgent", "urgent occurrence in mixed absence", "mixed_urgent", 3, 9, 0, false],
-  [308, "mixed_normal", "absent_mixed", "mixed_normal", "non-urgent occurrence in mixed absence", "mixed_normal", 8, 9, 0, false],
-  [309, "no_candidate", "absent_no_candidate", "no_candidate", "urgent occurrence with no eligible instructor", "no_candidate", 3, 10, 0, false],
-  [310, "urgent", "absent_urgent", "urgent", "urgent occurrence with eligible instructors", "urgent", 3, 11, 0, false],
-  [311, "cross_a", "absent_cross", "cross", "cross-round occurrence A", "cross", 3, 9, 0, false],
-  [312, "cross_b", "absent_cross", "cross", "cross-round overlapping occurrence B", "cross", 3, 9, 0, false],
-  [313, "max_a", "absent_max", "max_a", "maximum coverage occurrence A", "max", 10, 9, 0, false],
-  [314, "max_b", "absent_max", "max_b", "maximum coverage overlapping occurrence B", "max", 10, 9, 30, false],
-  [315, "tie", "absent_tie", "tie", "response-time tie-break occurrence", "tie", 10, 13, 0, false],
-  [316, "multi_a", "absent_multi", "multi", "non-overlapping occurrence A", "multi", 10, 15, 0, false],
-  [317, "multi_b", "absent_multi", "multi", "non-overlapping occurrence B", "multi", 10, 17, 0, false],
-  [318, "busy_target", "absent_busy", "busy", "busy-instructor target occurrence", "busy", 10, 12, 0, false],
-  [319, "busy_schedule", "candidate_busy", "busy", "candidate's conflicting scheduled class", "busy", 10, 11, 30, false],
+  [306, "normal", "absent_normal", "normal", "normal outreach", "normal", 0, 9, 0, false],
+  [307, "mixed_urgent", "absent_mixed", "mixed_urgent", "urgent occurrence in mixed absence", "mixed_urgent", 0, 9, 0, false],
+  [308, "mixed_normal", "absent_mixed", "mixed_normal", "non-urgent occurrence in mixed absence", "mixed_normal", 0, 9, 0, false],
+  [309, "no_candidate", "absent_no_candidate", "no_candidate", "urgent occurrence with no eligible instructor", "no_candidate", 0, 10, 0, false],
+  [310, "urgent", "absent_urgent", "urgent", "urgent occurrence with eligible instructors", "urgent", 0, 11, 0, false],
+  [311, "cross_a", "absent_cross", "cross", "cross-round occurrence A", "cross", 0, 9, 0, false],
+  [312, "cross_b", "absent_cross", "cross", "cross-round overlapping occurrence B", "cross", 0, 9, 0, false],
+  [313, "max_a", "absent_max", "max_a", "maximum coverage occurrence A", "max", 0, 9, 0, false],
+  [314, "max_b", "absent_max", "max_b", "maximum coverage overlapping occurrence B", "max", 0, 9, 30, false],
+  [315, "tie", "absent_tie", "tie", "response-time tie-break occurrence", "tie", 0, 13, 0, false],
+  [316, "multi_a", "absent_multi", "multi", "non-overlapping occurrence A", "multi", 0, 15, 0, false],
+  [317, "multi_b", "absent_multi", "multi", "non-overlapping occurrence B", "multi", 0, 17, 0, false],
+  [318, "busy_target", "absent_busy", "busy", "busy-instructor target occurrence", "busy", 0, 12, 0, false],
+  [319, "busy_schedule", "candidate_busy", "busy", "candidate's conflicting scheduled class", "busy", 0, 11, 30, false],
 ];
 
 export const classOccurrences = Object.freeze(Object.fromEntries(classDefinitions.map(([
@@ -164,9 +184,9 @@ export function createLocalAdminClient() {
   });
 }
 
-export function localDayKey(date) {
+export function localDayKey(date, timezone = FIXTURE.timezone) {
   const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: FIXTURE.timezone,
+    timeZone: timezone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -181,13 +201,13 @@ export function shiftDayKey(dayKey, delta) {
   return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}-${String(shifted.getUTCDate()).padStart(2, "0")}`;
 }
 
-export function localDateTimeToIso(dayKey, hour, minute) {
+export function localDateTimeToIso(dayKey, hour, minute, timezone = FIXTURE.timezone) {
   const [year, month, day] = dayKey.split("-").map(Number);
   const desiredWallTime = Date.UTC(year, month - 1, day, hour, minute);
   let timestamp = desiredWallTime;
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const parts = new Intl.DateTimeFormat("en-CA", {
-      timeZone: FIXTURE.timezone,
+      timeZone: timezone,
       year: "numeric",
       month: "2-digit",
       day: "2-digit",

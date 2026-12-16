@@ -23,12 +23,14 @@ export class AssignmentComplexityLimitError extends Error {
   }
 }
 
-function overlaps(a: AssignmentOccurrence, b: AssignmentOccurrence): boolean {
-  return Date.parse(a.startsAt) < Date.parse(b.endsAt) && Date.parse(b.startsAt) < Date.parse(a.endsAt);
+function timestampMicroseconds(instant: string): bigint {
+  // PostgreSQL returns up to six fractional digits. Retain the digits Date.parse truncates.
+  const fraction = instant.match(/\.(\d+)/)?.[1] ?? "";
+  return BigInt(Date.parse(instant)) * BigInt(1000) + BigInt(fraction.padEnd(6, "0").slice(3, 6));
 }
 
 /** Exact maximum-coverage search with stable ties and explicit bounds for manager review. */
-export function assignMaximumCoverage(input: AssignmentOccurrence[]): Assignment[] {
+export function assignMaximumCoverage(input: AssignmentOccurrence[], minimumTransitionMinutes: number): Assignment[] {
   if (input.length > MAX_ASSIGNMENT_OCCURRENCES) {
     throw new AssignmentComplexityLimitError(
       `This round has ${input.length} occurrences; the automatic assignment limit is ${MAX_ASSIGNMENT_OCCURRENCES}.`,
@@ -44,6 +46,11 @@ export function assignMaximumCoverage(input: AssignmentOccurrence[]): Assignment
       a.instructorId.localeCompare(b.instructorId),
     ),
   );
+  const gap = BigInt(minimumTransitionMinutes) * BigInt(60_000_000);
+  const intervals = occurrences.map(({ startsAt, endsAt }) => ({
+    start: timestampMicroseconds(startsAt),
+    endWithTransition: timestampMicroseconds(endsAt) + gap,
+  }));
 
   let best: Array<Candidate | null> = Array(occurrences.length).fill(null);
   let bestCovered = -1;
@@ -52,7 +59,10 @@ export function assignMaximumCoverage(input: AssignmentOccurrence[]): Assignment
   const byInstructor = new Map<string, number[]>();
 
   const isFeasible = (idx: number, instructorId: string) =>
-    (byInstructor.get(instructorId) ?? []).every((other) => !overlaps(occurrences[idx], occurrences[other]));
+    (byInstructor.get(instructorId) ?? []).every((other) =>
+      !(intervals[idx].start < intervals[other].endWithTransition &&
+        intervals[other].start < intervals[idx].endWithTransition),
+    );
 
   const compare = (candidate: Array<Candidate | null>, incumbent: Array<Candidate | null>) => {
     for (let i = 0; i < candidate.length; i++) {

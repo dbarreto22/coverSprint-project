@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "dev:manual-qa": "INNGEST_DEV=1 next dev",
+    "dev:manual-qa": "cross-env INNGEST_DEV=1 next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
@@ -14,6 +14,7 @@
     "supabase:migrate": "supabase migration up --local",
     "inngest:dev": "npx --ignore-scripts=false inngest-cli@1.53.0 dev --no-discovery -u http://localhost:3000/api/inngest",
     "qa:seed": "node --env-file=.env.local scripts/manual-qa/seed.mjs",
+    "qa:refresh-dates": "node scripts/manual-qa/refresh-dates.mjs",
     "qa:respond": "node --env-file=.env.local scripts/manual-qa/respond.mjs",
     "qa:cleanup": "node --env-file=.env.local scripts/manual-qa/cleanup.mjs"
   },
@@ -30,6 +31,7 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "cross-env": "^10.1.0",
     "eslint": "^9.0.0",
     "eslint-config-next": "^16.4.0",
     "supabase": "3.1.0",

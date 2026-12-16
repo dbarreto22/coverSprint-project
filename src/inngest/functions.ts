@@ -7,6 +7,7 @@ import { z } from "zod";
 
 type AssignmentRoundResult = {
   id: string;
+  institution_id: string;
   outreach_round_occurrences: Array<{
     campaign_occurrences: {
       id: string;
@@ -35,6 +36,10 @@ type PendingOutboxEvent =
     };
 
 const assignmentCommitResult = z.union([
+  z.object({
+    replan_required: z.literal(true),
+    reason: z.literal("configuration_changed"),
+  }),
   z.object({
     replan_required: z.literal(true),
     conflicts: z.array(z.object({
@@ -84,7 +89,7 @@ export const assignClosedRound = inngest.createFunction(
     return step.run("assign-maximum-compatible-coverage", async () => {
       const supabase = adminClient();
       const { data: round, error: roundError } = await supabase.from("outreach_rounds")
-        .select("id, outreach_round_occurrences(campaign_occurrence_id, campaign_occurrences(id, occurrence_id, class_occurrences(id, starts_at, ends_at)))")
+        .select("id, institution_id, outreach_round_occurrences(campaign_occurrence_id, campaign_occurrences(id, occurrence_id, class_occurrences(id, starts_at, ends_at)))")
         .eq("id", roundId).single()
         .overrideTypes<AssignmentRoundResult, { merge: false }>();
       if (roundError) throw roundError;
@@ -112,7 +117,14 @@ export const assignClosedRound = inngest.createFunction(
 
       const blockedPairs = new Set<string>();
       const maxConflictReplans = 5;
+      let previousGap: number | undefined;
       for (let attempt = 0; attempt <= maxConflictReplans; attempt++) {
+        const { data: institution, error: institutionError } = await supabase.from("institutions")
+          .select("minimum_class_transition_minutes").eq("id", round.institution_id).single();
+        if (institutionError) throw institutionError;
+        const gap = z.number().int().min(0).max(120).parse(institution.minimum_class_transition_minutes);
+        if (previousGap !== gap) blockedPairs.clear();
+        previousGap = gap;
         const planInput = occurrences.map((occurrence) => ({
           ...occurrence,
           candidates: occurrence.candidates.filter((candidate) => !blockedPairs.has(`${occurrence.id}:${candidate.instructorId}`)),
@@ -120,7 +132,7 @@ export const assignClosedRound = inngest.createFunction(
 
         let assignments;
         try {
-          assignments = assignMaximumCoverage(planInput);
+          assignments = assignMaximumCoverage(planInput, gap);
         } catch (error) {
           if (!(error instanceof AssignmentComplexityLimitError)) throw error;
           const { error: reviewError } = await supabase.rpc("mark_round_assignment_review_required", {
@@ -133,6 +145,7 @@ export const assignClosedRound = inngest.createFunction(
 
         const { data, error } = await supabase.rpc("commit_round_assignments", {
           target_round: roundId,
+          planned_transition_minutes: gap,
           proposed_assignments: assignments.map((assignment) => ({
             campaign_occurrence_id: assignment.occurrenceId,
             instructor_id: assignment.instructorId,
@@ -143,16 +156,20 @@ export const assignClosedRound = inngest.createFunction(
         const result = assignmentCommitResult.parse(data);
         if (!("replan_required" in result)) return result;
 
-        for (const conflict of result.conflicts) {
-          blockedPairs.add(`${conflict.campaign_occurrence_id}:${conflict.instructor_id}`);
+        if ("conflicts" in result) {
+          for (const conflict of result.conflicts) {
+            blockedPairs.add(`${conflict.campaign_occurrence_id}:${conflict.instructor_id}`);
+          }
+        } else {
+          blockedPairs.clear();
         }
         if (attempt === maxConflictReplans) {
           const { error: reviewError } = await supabase.rpc("mark_round_assignment_review_required", {
             target_round: roundId,
-            review_reason: "Repeated cross-round scheduling conflicts exceeded the automatic replan limit.",
+            review_reason: "Repeated scheduling conflicts or configuration changes exceeded the automatic replan limit.",
           });
           if (reviewError) throw reviewError;
-          return { status: "assignment_review_required", reason: "Concurrent scheduling conflicts need manager review." };
+          return { status: "assignment_review_required", reason: "Scheduling conflicts or configuration changes need manager review." };
         }
       }
       return { status: "assignment_review_required" };

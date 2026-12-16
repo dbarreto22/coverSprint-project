@@ -1,14 +1,12 @@
 import { randomBytes } from "node:crypto";
+import { calculateFixtureDates } from "./dates.mjs";
 import {
   activities,
   checkSupabaseResult,
-  classOccurrences,
   createLocalAdminClient,
   FIXTURE,
+  fixtureQualifications,
   instructors,
-  localDateTimeToIso,
-  localDayKey,
-  shiftDayKey,
 } from "./common.mjs";
 
 function responseWindowFromArgs() {
@@ -23,6 +21,8 @@ function responseWindowFromArgs() {
 
 const supabase = createLocalAdminClient();
 const responseWindowMinutes = responseWindowFromArgs();
+const reference = new Date();
+const datePlan = calculateFixtureDates(reference, FIXTURE.timezone, FIXTURE.urgentThresholdMinutes);
 async function assertFixtureScopedIds(table, ids) {
   const rows = checkSupabaseResult(await supabase.from(table)
     .select("id, institution_id")
@@ -127,59 +127,20 @@ if (candidateDefinitions.length === 0) throw new Error("The fixture has no candi
 await assertFixtureScopedIds("instructors", instructorRows.map(({ id }) => id));
 checkSupabaseResult(await supabase.from("instructors").upsert(instructorRows, { onConflict: "id" }), "Seed QA instructors");
 
-const qualificationAliases = {
-  candidate_range: ["range"],
-  candidate_normal: ["normal", "mixed_normal"],
-  candidate_urgent: ["urgent"],
-  candidate_cross: ["cross"],
-  candidate_max_flex: ["max_a", "max_b"],
-  candidate_max_a: ["max_a"],
-  candidate_max_b: ["max_b"],
-  candidate_tie_early: ["tie"],
-  candidate_tie_late: ["tie"],
-  candidate_multi: ["multi"],
-  candidate_busy: ["busy"],
-  candidate_busy_alternative: ["busy"],
-};
-const qualificationRows = Object.entries(qualificationAliases).flatMap(([instructorAlias, activityAliases]) =>
-  activityAliases.map((activityAlias) => ({
-    institution_id: FIXTURE.institutionId,
-    instructor_id: instructors[instructorAlias].id,
-    activity_id: activities[activityAlias].id,
-  })));
-checkSupabaseResult(await supabase.from("instructor_qualifications").upsert(qualificationRows, {
+checkSupabaseResult(await supabase.from("instructor_qualifications").upsert(fixtureQualifications, {
   onConflict: "institution_id,instructor_id,activity_id",
 }), "Seed QA qualifications");
 
-const today = localDayKey(new Date());
-const groupStartDay = {
-  range: shiftDayKey(today, 10),
-  normal: shiftDayKey(today, 8),
-  mixed_urgent: shiftDayKey(today, 3),
-  mixed_normal: shiftDayKey(today, 8),
-  no_candidate: shiftDayKey(today, 3),
-  urgent: shiftDayKey(today, 3),
-  cross: shiftDayKey(today, 3),
-  max: shiftDayKey(today, 10),
-  tie: shiftDayKey(today, 10),
-  multi: shiftDayKey(today, 10),
-  busy: shiftDayKey(today, 10),
-};
-const nowIso = new Date().toISOString();
-const classRows = Object.values(classOccurrences).map((occurrence) => {
-  const day = shiftDayKey(groupStartDay[occurrence.dateGroup], occurrence.dayOffset);
-  const startsAt = localDateTimeToIso(day, occurrence.hour, occurrence.minute);
-  return {
-    id: occurrence.id,
-    institution_id: FIXTURE.institutionId,
-    activity_id: occurrence.activity.id,
-    instructor_id: occurrence.owner.id,
-    starts_at: startsAt,
-    ends_at: new Date(new Date(startsAt).getTime() + 60 * 60 * 1000).toISOString(),
-    site_name: "Synthetic QA Studio",
-    cancelled_at: occurrence.cancelled ? nowIso : null,
-  };
-});
+const classRows = datePlan.map((occurrence) => ({
+  id: occurrence.id,
+  institution_id: FIXTURE.institutionId,
+  activity_id: occurrence.activity.id,
+  instructor_id: occurrence.owner.id,
+  starts_at: occurrence.startsAt,
+  ends_at: occurrence.endsAt,
+  site_name: "Synthetic QA Studio",
+  cancelled_at: occurrence.cancelled ? reference.toISOString() : null,
+}));
 await assertFixtureScopedIds("class_occurrences", classRows.map(({ id }) => id));
 checkSupabaseResult(await supabase.from("class_occurrences").upsert(classRows, { onConflict: "id" }), "Seed QA class occurrences");
 
@@ -188,6 +149,8 @@ console.log(`Institution: ${FIXTURE.institutionName} (${FIXTURE.institutionId})`
 console.log(`Timezone: ${FIXTURE.timezone}; response window: ${responseWindowMinutes} minutes; urgent threshold: ${FIXTURE.urgentThresholdMinutes} minutes.`);
 console.log(`Manager sign-in: ${FIXTURE.managerEmail}`);
 console.log(`Temporary manager password (shown only here): ${managerPassword}`);
-console.log(`Scenario dates in ${FIXTURE.timezone}: date-range ${groupStartDay.range} through ${shiftDayKey(groupStartDay.range, 1)}; urgent/mixed ${groupStartDay.mixed_urgent}; normal ${groupStartDay.normal}; non-urgent/assignment fixtures ${groupStartDay.max}.`);
+for (const { alias, localDay, startsAt } of datePlan) {
+  console.log(`${alias}: ${localDay} (${startsAt})`);
+}
 console.log("All instructor phone values use the non-routable +999 test range. No WhatsApp credentials or sender are configured.");
 console.log("Create absences through the manager UI using the scenario dates documented in Docs/manual-qa-local.md.");

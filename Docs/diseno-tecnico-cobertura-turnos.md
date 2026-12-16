@@ -110,6 +110,19 @@ El MVP conserva una sola `OutreachCampaign` por ausencia y usa rondas independie
 5. Para ocurrencias no urgentes se calcula el conjunto de instructores elegibles. Se crea una invitación agrupada para cada candidato que puede cubrir al menos una clase y una fila de elección por clase pertinente. La lista de destinatarios debe reflejar habilitación, disponibilidad y conflictos conocidos.
 6. Se crea la ronda automática para las ocurrencias no urgentes; se programan mensajes, se guardan los IDs externos y se programa su cierre. Fallos de envío quedan visibles; reintentos respetan idempotencia. Las urgentes siguen pausadas sin bloquear esta ronda.
 
+### Compatibilidad temporal de clases y cobertura
+
+REQ-001 agrega `institutions.minimum_class_transition_minutes`, un entero obligatorio entre 0 y 120 minutos, con valor inicial y por defecto de 30. Dos intervalos entran en conflicto si el inicio de cada uno es anterior al fin del otro más el mínimo institucional. La comparación es simétrica y estricta. La separación exactamente igual al mínimo es válida. Con cero minutos se admiten clases contiguas y se siguen rechazando solapamientos. PostgreSQL y el planificador comparan instantes absolutos con precisión de microsegundos. La zona de la institución conserva su función para interpretar fechas locales y mostrar horarios.
+
+- **FUNC-001.** Tanto la convocatoria automática como la urgente excluyen conflictos con clases regulares y asignaciones activas de cobertura. La invitación agrupada automática debe tener al menos una elección elegible. Conserva habilitaciones, pertenencia institucional y exclusión del instructor ausente.
+- Las clases canceladas y las coberturas inactivas no bloquean. Una cobertura activa vinculada a una clase cancelada tampoco bloquea. Esa inconsistencia se revisa por separado y conserva sus registros. La asignación de un sustituto conserva el compromiso regular del instructor original.
+- La convocatoria usa el valor vigente al abrir la ronda. Las invitaciones y respuestas existentes se conservan. Reducir el mínimo no agrega invitaciones a rondas abiertas. Una oferta sigue siendo evidencia de voluntad y su elegibilidad se reevalúa al asignar.
+- El planificador aplica el mínimo como restricción entre propuestas del mismo instructor y conserva el máximo de cobertura, el orden determinista y los límites de búsqueda. La persistencia verifica el valor actual, las clases regulares y las coberturas activas.
+- **FUNC-002.** Antes de escribir asignaciones, auditoría o eventos de resultado, la transacción también valida la compatibilidad entre las propuestas del mismo instructor y la unicidad de cada ocurrencia en el lote. Un lote incompatible se rechaza completo.
+- La persistencia toma primero el bloqueo de ronda, luego un bloqueo compartido de la fila de institución y por último los bloqueos de recursos por orden léxico. Si el valor difiere del utilizado por el planificador, el flujo vuelve a leerlo, descarta exclusiones dependientes del valor anterior y recalcula con el límite de reintentos existente. Las asignaciones confirmadas se conservan.
+- En DEV-002, el encargado podrá editar solo el valor de su institución mediante una operación autorizada. Esa operación debe actualizar la fila de institución con bloqueo incompatible con el de asignación y auditar actor, valor anterior y nuevo en la misma transacción. Debe evitar tomar después bloqueos de ronda o recursos. Los instructores y usuarios anónimos carecen de ese permiso.
+- La asignación manual y el reemplazo por el encargado son futuros. Sus escrituras deberán aplicar la misma compatibilidad y orden de bloqueos, incluyendo la validación antes de desactivar una asignación sustituida.
+
 ### 5.1.1 Iniciar outreach manual para una ocurrencia urgente
 
 1. El encargado autenticado selecciona una ocurrencia `urgent_paused`, revisa sus datos y confirma “Iniciar convocatoria”.

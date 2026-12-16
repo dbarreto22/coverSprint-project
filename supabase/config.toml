@@ -27,5 +27,7 @@ enable_signup = false
 enable_anonymous_sign_ins = false
 
 [auth.email]
-enable_signup = false
+# The CLI uses this setting to enable the email provider.
+# Public signups are controlled by [auth].enable_signup above.
+enable_signup = true
 enable_confirmations = false
